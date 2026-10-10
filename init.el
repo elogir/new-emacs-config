@@ -78,7 +78,11 @@
   (ffap-machine-p-known 'reject)
   (redisplay-skip-fontification-on-input t)
   :bind
-  (("C-c <left>" . winner-undo)
+  (("S-C-<left>"  . (lambda () (interactive) (shrink-window-horizontally 5)))
+   ("S-C-<right>" . (lambda () (interactive) (enlarge-window-horizontally 5)))
+   ("S-C-<down>"  . (lambda () (interactive) (shrink-window 5)))
+   ("S-C-<up>"    . (lambda () (interactive) (enlarge-window 5)))
+   ("C-c <left>" . winner-undo)
    ("C-c <right>" . winner-redo)
    ("C-x K" . kill-current-buffer)
    ("C-x O" . other-frame)
@@ -106,7 +110,8 @@
    :map my/h-d-map
    ("c" . open-emacs-config)
    :map my/c-o-map
-   ("t" . ghostel))
+   ("t" . my/ghostel-local)
+   ("r" . my/ghostel-remote))
   :hook
   (after-save . executable-make-buffer-file-executable-if-script-p)
   :config
@@ -148,11 +153,33 @@
   :custom
   (tramp-verbose 1)
   (tramp-auto-save-directory "~/tmp/tramp-autosave/")
+  ;; Inline method: reuses the one connection instead of shelling out to
+  ;; scp for every file above `tramp-copy-size-limit'.
+  (tramp-default-method "ssh")
+  ;; Let ~/.ssh/config own multiplexing.  Tramp otherwise injects its own
+  ;; -o ControlMaster/-o ControlPath and we lose ControlPersist.
+  (tramp-use-ssh-controlmaster-options nil)
+  ;; auth-source lookups run on every completion candidate.
+  (tramp-completion-use-auth-sources nil)
+  ;; No .#lock round-trips on remote files.
+  (remote-file-name-inhibit-locks t)
+  ;; Default is 10s, which re-stats constantly over a high-latency link.
+  (remote-file-name-inhibit-cache 60)
   :config
   (setq vc-ignore-dir-regexp
         (format "\\(%s\\)\\|\\(%s\\)"
                 vc-ignore-dir-regexp
-                tramp-file-name-regexp)))
+                tramp-file-name-regexp))
+  ;; NOTE: `tramp-direct-async-process' is deliberately NOT enabled.  It
+  ;; bypasses tramp's remote shell wrapper and hands sshd a POSIX string,
+  ;;   cd DIR && ( env VAR=v ... cmd )
+  ;; which sshd runs through the *login* shell.  Every host in
+  ;; ~/.ssh/config now runs fish, and fish reads "( ... )" as command
+  ;; substitution rather than a subshell, so this dies with
+  ;;   fish: command substitutions not allowed here
+  ;; before the command ever runs.  Only re-enable it, per-host via a
+  ;; :machine criterion, for a host whose login shell is POSIX.
+  )
 
 ;;; Packages — completion
 
@@ -205,17 +232,35 @@
 
 (use-package doom-themes
   :ensure t
+  :preface
+  (defvar my/mode-line-inactive-darken 0.25
+    "How much to darken the theme's `mode-line-inactive' background.")
+  (defvar my/mode-line-inactive--applied nil
+    "Last colour `my/darken-inactive-mode-line' installed, to stay idempotent.")
+  (defun my/darken-inactive-mode-line (&rest _)
+    "Darken `mode-line-inactive' so unfocused windows recede.
+Takes whatever colour the current theme set and darkens it by
+`my/mode-line-inactive-darken'."
+    (let ((bg (face-attribute 'mode-line-inactive :background nil t)))
+      (when (and (stringp bg)
+                 (not (equal bg my/mode-line-inactive--applied)))
+        (setq my/mode-line-inactive--applied
+              (doom-darken bg my/mode-line-inactive-darken))
+        (set-face-background 'mode-line-inactive
+                             my/mode-line-inactive--applied))))
   :config
+  ;; Added before `load-theme' so enabling a theme re-derives the colour.
+  (add-hook 'enable-theme-functions #'my/darken-inactive-mode-line)
   (load-theme 'doom-tomorrow-night t)
   (doom-themes-org-config))
 
-(use-package beacon
-  :ensure t
-  :custom (beacon-color "#ffff00")
-  :config
-  (beacon-mode 1)
-  (add-to-list 'beacon-dont-blink-predicates
-               (lambda () (string-match-p "\\`\\*\\(ghostel:\\|claude:\\)" (buffer-name)))))
+;; (use-package beacon
+;;   :ensure t
+;;   :custom (beacon-color "#ffff00")
+;;   :config
+;;   (beacon-mode 1)
+;;   (add-to-list 'beacon-dont-blink-predicates
+;;                (lambda () (string-match-p "\\`\\*\\(ghostel:\\|claude:\\)" (buffer-name)))))
 
 (use-package nerd-icons :ensure t)
 
@@ -316,7 +361,8 @@
    '((project-find-file "Find file" "f")
      (project-dired "Dired" "d")
      (ghostel-project "Terminal" "t")
-     (magit-project-status "Magit" "m"))))
+     (magit-project-status "Magit" "m")
+     (consult-ripgrep "Ripgrep" "s"))))
 
 (use-package magit
   :ensure t
@@ -365,22 +411,22 @@ Never mention that it's written by an AI, nor mention Claude
   :ensure t
   :bind ("C-x M-o" . transpose-frame))
 
-(use-package sway
-  :ensure t
-  :vc (:url "https://github.com/thblt/sway.el" :rev :newest)
-  :if (and (featurep 'pgtk) (getenv "SWAYSOCK"))
-  :custom
-  (frame-title-format
-   '("%b — GNU Emacs ["
-     (:eval (frame-parameter (selected-frame) 'window-id))
-     "]"))
-  :config
-  (sway-socket-tracker-mode)
-  (sway-x-focus-through-sway-mode))
+;; (use-package sway
+;;   :ensure t
+;;   :vc (:url "https://github.com/thblt/sway.el" :rev :newest)
+;;   :if (and (featurep 'pgtk) (getenv "SWAYSOCK"))
+;;   :custom
+;;   (frame-title-format
+;;    '("%b — GNU Emacs ["
+;;      (:eval (frame-parameter (selected-frame) 'window-id))
+;;      "]"))
+;;   :config
+;;   (sway-socket-tracker-mode)
+;;   (sway-x-focus-through-sway-mode))
 
-(use-package kkp
-  :ensure t
-  :hook (tty-setup . global-kkp-mode))
+;; (use-package kkp
+;;   :ensure t
+;;   :hook (tty-setup . global-kkp-mode))
 
 (use-package ghostel
   :ensure t
@@ -388,12 +434,161 @@ Never mention that it's written by an AI, nor mention Claude
             :lisp-dir "lisp"
             :rev :newest)
   :hook (ghostel-mode . my/disable-line-numbers)
+  :config
+  ;; nil: every host in ~/.ssh/config has a permanent install in
+  ;; ~/.local/share/ghostel sourced from its login-shell rc, so there is
+  ;; nothing to push at launch.  Set back to t (or a shell list) for a
+  ;; host that has not been set up.
+  (setq ghostel-tramp-shell-integration nil)
+  ;; Pin the local shell.  `ghostel-shell' defaults to (getenv "SHELL"),
+  ;; which macOS fixes once at login and never revisits -- so after a chsh
+  ;; it stays stale for the life of the GUI session and ghostel spawned
+  ;; /bin/zsh.  Ghostty reads the passwd entry via getpwuid instead, hence
+  ;; it spawned fish and ghostel did not.  Remote terminals were never
+  ;; affected: `ghostel-tramp-shells' detects the login shell with
+  ;; `getent passwd'.
+  (setq ghostel-shell "/opt/homebrew/bin/fish")
+  (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer))
+  ;; `o FILE' in a (remote) terminal: fetch with scp, then macOS `open'.
+  (add-to-list 'ghostel-eval-cmds '("open-local" my/ghostel-open-local))
   :preface
+  ;; Declare so the `let' below binds dynamically even though ghostel
+  ;; is not loaded yet when this file is read.
+  (defvar ghostel-buffer-name)
+  (defun my/ghostel-local (&optional arg)
+    "Start or switch to a ghostel terminal on the local machine.
+Unlike `ghostel', a remote (TRAMP) `default-directory' does not spawn a
+remote shell: the terminal starts in `default-directory' when it is
+already local and in \"~/\" otherwise.  These buffers use their own
+`*ghostel-local*' slot so they never collide with a remote terminal.
+ARG follows `ghostel''s prefix conventions."
+    (interactive "P")
+    (require 'ghostel)
+    (let ((default-directory (if (file-remote-p default-directory)
+                                 (expand-file-name "~/")
+                               default-directory))
+          (ghostel-buffer-name "*ghostel-local*"))
+      (ghostel arg)))
+  (defun my/ghostel-remote (dir &optional arg)
+    "Start or switch to a ghostel terminal on a remote host.
+DIR is read with TRAMP completion starting at \"/ssh:\", so TAB
+completes methods, hosts from your ssh config, and remote paths; a
+method/host with no path lands in the remote home directory.  Each
+remote gets its own `*ghostel@METHOD:HOST*' slot.  ARG follows
+`ghostel''s prefix conventions."
+    (interactive (list (read-file-name "Ghostel on remote directory: " "/ssh:")
+                       current-prefix-arg))
+    (require 'ghostel)
+    (unless (file-remote-p dir)
+      (user-error "Not a remote (TRAMP) directory: %s" dir))
+    (let ((default-directory
+           (if (string-empty-p (file-remote-p dir 'localname))
+               (concat dir "~/")
+             (file-name-as-directory dir)))
+          (ghostel-buffer-name
+           (format "*ghostel@%s*" (string-trim (file-remote-p dir) "/" ":"))))
+      (ghostel arg)))
+  (defvar my/ghostel-open-local-directory (expand-file-name "~/Downloads/")
+    "Where `my/ghostel-open-local' drops remote files before opening them.")
+
+  (defun my/ghostel--anchor-file (file)
+    "Return FILE resolved against the terminal's `default-directory'.
+  A relative FILE is expanded against it.  An absolute FILE with no
+  remote part gets the directory's TRAMP prefix -- `expand-file-name'
+  would otherwise leave \"/tmp/x\" pointing at the local machine even
+  when the terminal is on a remote host."
+    (let ((remote (file-remote-p default-directory)))
+      (cond ((file-remote-p file) file)
+            ((not (file-name-absolute-p file))
+             (expand-file-name file default-directory))
+            (remote (concat remote file))
+            (t (expand-file-name file)))))
+
+  (defun my/ghostel--open-local-file (file)
+    "Hand local FILE to the desktop opener (`open' on macOS)."
+    (let ((default-directory (expand-file-name "~/")))
+      (call-process (if (eq system-type 'darwin) "open" "xdg-open")
+                    nil 0 nil (expand-file-name file))))
+
+  (defun my/ghostel--scp-filter (proc chunk)
+    "Keep scp output in PROC's buffer and mirror its progress meter.
+  scp redraws the meter in place with \\r, so the last \\r/\\n-separated
+  piece of CHUNK is the current state; show it when it carries a percentage."
+    (when (buffer-live-p (process-buffer proc))
+      (with-current-buffer (process-buffer proc)
+        (goto-char (point-max))
+        (insert chunk)))
+    (let ((line (car (last (split-string chunk "[\r\n]+" t)))))
+      (when (and line (string-match-p "[0-9]+%" line))
+        ;; Collapse scp's column padding so the line fits the echo area.
+        (message "ghostel: %s" (string-trim (replace-regexp-in-string "[ \t]+" " " line))))))
+
+  (defun my/ghostel--scp-then (file callback)
+    "Copy remote TRAMP FILE into `my/ghostel-open-local-directory' with scp.
+  Runs asynchronously so a multi-GB profile does not freeze Emacs
+  (this is called from inside the terminal's VT parser).  scp gets a
+  pty so it prints its progress meter, which `my/ghostel--scp-filter'
+  relays to the echo area.  CALLBACK receives the local path once scp
+  exits successfully."
+    (let* ((v (tramp-dissect-file-name file))
+           (method (tramp-file-name-method v))
+           (user (tramp-file-name-user v))
+           (host (tramp-file-name-host v))
+           (port (tramp-file-name-port v))
+           (localname (tramp-file-name-localname v))
+           (dest (expand-file-name (file-name-nondirectory localname)
+                                   my/ghostel-open-local-directory))
+           (buf (generate-new-buffer " *ghostel-scp*"))
+           ;; Run scp on this machine, not through TRAMP on the remote.
+           (default-directory (expand-file-name "~/")))
+      (unless (member method '("ssh" "scp" "sshx" "scpx"))
+        (user-error "my/ghostel-open-local: cannot scp over TRAMP method %S" method))
+      (make-directory my/ghostel-open-local-directory t)
+      (message "ghostel: fetching %s -> %s ..." file (abbreviate-file-name dest))
+      (make-process
+       :name "ghostel-scp"
+       :buffer buf
+       ;; pty: scp only draws its progress meter when stderr is a tty.
+       ;; BatchMode: fail fast instead of waiting on a password prompt
+       ;; nobody can answer.
+       :connection-type 'pty
+       :command `("scp" "-o" "BatchMode=yes" ,@(and port (list "-P" port))
+                  ;; Modern scp (OpenSSH >= 9) speaks SFTP, so the remote
+                  ;; path is taken literally: no shell quoting wanted here.
+                  ,(concat (and user (concat user "@")) host ":" localname)
+                  ,dest)
+       :filter #'my/ghostel--scp-filter
+       :sentinel
+       (lambda (proc _event)
+         (when (memq (process-status proc) '(exit signal))
+           (let* ((out (with-current-buffer buf (buffer-string)))
+                  (last-line (car (last (split-string out "[\r\n]+" t)))))
+             (kill-buffer buf)
+             (if (and (eq (process-status proc) 'exit)
+                      (zerop (process-exit-status proc)))
+                 (progn (message "ghostel: fetched %s" (abbreviate-file-name dest))
+                        (funcall callback dest))
+               (message "ghostel: scp of %s failed: %s" file
+                        (or last-line "(no output)")))))))))
+
+  (defun my/ghostel-open-local (&rest files)
+    "Open FILES on this machine; whitelisted for `ghostel_cmd open-local'.
+  Each FILE is resolved against the terminal's `default-directory'
+  (see `my/ghostel--anchor-file'), so from a remote terminal `o
+  /tmp/x.nsys-rep' fetches gb300-1's /tmp/x.nsys-rep.  Remote files
+  are copied with scp into `my/ghostel-open-local-directory'
+  (overwriting a same-named file, progress in the echo area) and
+  opened when the copy is done; local files open immediately."
+    (dolist (file files)
+      (let ((file (my/ghostel--anchor-file file)))
+        (if (file-remote-p file)
+            (my/ghostel--scp-then file #'my/ghostel--open-local-file)
+          (my/ghostel--open-local-file file)))))
   (defun my/ghostel-copy-mode-copy-stay ()
     "Copy the active region in copy mode without exiting copy mode."
     (interactive)
     (if (use-region-p)
-        (let ((text (ghostel--clean-copy-text
+	(let ((text (ghostel--clean-copy-text
                      (buffer-substring (region-beginning) (region-end)))))
           (kill-new text)
           (deactivate-mark)
@@ -402,52 +597,52 @@ Never mention that it's written by an AI, nor mention Claude
   (defun my/ghostel-copy-mode-paste-and-exit ()
     "Exit copy mode and paste the most recent kill into the terminal."
     (interactive)
-    (ghostel-copy-mode-exit)
+    (ghostel-readonly-exit)
     (ghostel-yank))
-  :bind (:map ghostel-copy-mode-map
+  :bind (:map ghostel-readonly-mode-map
               ("M-w" . my/ghostel-copy-mode-copy-stay)
               ("C-w" . my/ghostel-copy-mode-copy-stay)
               ("C-y" . my/ghostel-copy-mode-paste-and-exit)))
 
 ;;; Packages — eshell
 
-(use-package eshell
-  :ensure nil
-  :custom
-  (eshell-history-append t)
-  (eshell-prompt-function #'my/eshell-prompt)
-  (eshell-prompt-regexp "^\\(?:(.*) \\)?.*[$#] ")
-  :bind (:map eshell-mode-map
-              ("C-l" . aweshell-clear-buffer))
-  :config
-  (advice-add 'epe-git-p :override (lambda () nil))
-  (advice-add 'eshell/cat :override #'aweshell-cat-with-syntax-highlight)
-  (defalias 'eshell/v 'eshell-exec-visual)
-  (defalias 'eshell/e 'aweshell-emacs)
-  ;; Run last (depth 90) to override anything aweshell set.
-  (add-hook 'eshell-mode-hook #'my/eshell-setup-company 90))
+;; (use-package eshell
+;;   :ensure nil
+;;   :custom
+;;   (eshell-history-append t)
+;;   (eshell-prompt-function #'my/eshell-prompt)
+;;   (eshell-prompt-regexp "^\\(?:(.*) \\)?.*[$#] ")
+;;   :bind (:map eshell-mode-map
+;;               ("C-l" . aweshell-clear-buffer))
+;;   :config
+;;   (advice-add 'epe-git-p :override (lambda () nil))
+;;   (advice-add 'eshell/cat :override #'aweshell-cat-with-syntax-highlight)
+;;   (defalias 'eshell/v 'eshell-exec-visual)
+;;   (defalias 'eshell/e 'aweshell-emacs)
+;;   ;; Run last (depth 90) to override anything aweshell set.
+;;   (add-hook 'eshell-mode-hook #'my/eshell-setup-company 90))
 
-(use-package em-hist
-  :ensure nil
-  :bind (:map eshell-hist-mode-map
-              ("M-r" . eshell-atuin-history)))
+;; (use-package em-hist
+;;   :ensure nil
+;;   :bind (:map eshell-hist-mode-map
+;;               ("M-r" . eshell-atuin-history)))
 
-(use-package esh-autosuggest
-  :ensure t
-  :hook (eshell-mode . esh-autosuggest-mode)
-  :bind (:map esh-autosuggest-active-map
-              ("C-e" . company-complete-selection)))
+;; (use-package esh-autosuggest
+;;   :ensure t
+;;   :hook (eshell-mode . esh-autosuggest-mode)
+;;   :bind (:map esh-autosuggest-active-map
+;;               ("C-e" . company-complete-selection)))
 
-(use-package eshell-atuin
-  :ensure t
-  :vc (:url "https://github.com/elogir/eshell-atuin.git" :rev :newest)
-  :after eshell
-  :custom (eshell-atuin-filter-mode 'session-preload)
-  :config (eshell-atuin-mode))
+;; (use-package eshell-atuin
+;;   :ensure t
+;;   :vc (:url "https://github.com/elogir/eshell-atuin.git" :rev :newest)
+;;   :after eshell
+;;   :custom (eshell-atuin-filter-mode 'session-preload)
+;;   :config (eshell-atuin-mode))
 
-(use-package eshell-syntax-highlighting
-  :ensure t
-  :config (eshell-syntax-highlighting-global-mode +1))
+;; (use-package eshell-syntax-highlighting
+;;   :ensure t
+;;   :config (eshell-syntax-highlighting-global-mode +1))
 
 ;;; Packages — Claude Code
 
@@ -459,6 +654,9 @@ Never mention that it's written by an AI, nor mention Claude
   :vc (:url "https://github.com/stevemolitor/monet" :rev :newest))
 
 (use-package claude-code
+  ;; local testing: load from working copy instead of the published fork.
+  ;; To revert: delete :load-path and uncomment :ensure/:vc below.
+  ;; :load-path "/Users/raph/Documents/claude-code.el"
   :ensure t
   :vc (:url "https://github.com/elogir/claude-code.el.git" :rev :newest)
   :after (monet inheritenv)
@@ -479,6 +677,13 @@ Never mention that it's written by an AI, nor mention Claude
 
 ;;; Packages — misc
 
+(use-package apheleia
+  :ensure t
+  :config
+  (apheleia-global-mode 1)
+  (setf (alist-get 'python-mode apheleia-mode-alist) '(ruff-isort ruff))
+  (setf (alist-get 'python-ts-mode apheleia-mode-alist) '(ruff-isort ruff)))
+
 (use-package posframe :ensure t)
 
 (use-package exec-path-from-shell
@@ -488,9 +693,11 @@ Never mention that it's written by an AI, nor mention Claude
             (daemonp))
     (exec-path-from-shell-initialize)))
 
-(use-package jupyter
-  :ensure t
-  :custom (jupyter-repl-echo-eval-p t))
+(use-package multiple-cursors)
+
+;; (use-package jupyter
+;;   :ensure t
+;;   :custom (jupyter-repl-echo-eval-p t))
 
 ;;; Languages
 

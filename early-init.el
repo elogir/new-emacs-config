@@ -41,6 +41,13 @@
 
 (set-face-font 'default "Adwaita Mono-10")
 
+(let* ((gcc "/opt/homebrew/opt/gcc/lib/gcc/current")
+       (target (car (file-expand-wildcards (concat gcc "/gcc/*/*")))))
+  (setenv "LIBRARY_PATH"
+          (string-join (delq nil (list gcc target
+                                       "/opt/homebrew/opt/libgccjit/lib/gcc/current"))
+                       ":")))
+
 ;; Skip applying X session resources (we manage faces ourselves).
 (advice-add #'x-apply-session-resources :override #'ignore)
 

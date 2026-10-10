@@ -33,19 +33,13 @@
  '(newsticker-url-list
    '(("emacsredux" "https://emacsredux.com/atom.xml" nil nil nil)))
  '(package-selected-packages
-   '(agent-shell apheleia aweshell bazel beacon claude-code colorful-mode
-		 consult corfu crux csv-mode cuda-mode cuda-ts-mode
-		 dashboard dimmer doom-modeline eat eglot ember-theme
-		 emojify esh-autosuggest eshell-atuin
-		 eshell-prompt-extras eshell-syntax-highlighting
-		 eshell-up eshell-vterm evil exec-path-from-shell
-		 flymake-ruff ghostel gptel-commit gterm indent-bars
-		 jupyter kkp magit marginalia markdown-mode monet
-		 move-text multi-vterm noccur orderless org-roam-ui
-		 popper projectile pulsar spatial-window sway
-		 transpose-frame ultra-scroll undo-fu undo-fu-session
-		 v-mode vertico vundo web-server winpulse
-		 yasnippet-capf zen-mode zig-ts-mode))
+   '(apheleia bazel claude-code colorful-mode consult corfu crux
+	      dashboard dimmer doom-modeline doom-themes dumb-jump
+	      exec-path-from-shell ghostel gptel-commit indent-bars
+	      magit marginalia markdown-mode monet move-text
+	      multiple-cursors noccur orderless spatial-window
+	      transpose-frame ultra-scroll undo-fu undo-fu-session
+	      v-mode vertico vundo winpulse yasnippet-capf zig-ts-mode))
  '(package-vc-selected-packages
    '((ghostel :url "https://github.com/dakra/ghostel" :lisp-dir "lisp")
      (claude-code :url "https://github.com/elogir/claude-code.el.git")

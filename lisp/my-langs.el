@@ -7,6 +7,11 @@
   :bind (:map eglot-mode-map
 	      ("M-RET" . eglot-code-actions)
 	      ("C-=" . #'eglot-momentary-inlay-hints))
+  :custom
+  ;; zls is launched through `bazel run', which must analyse and build
+  ;; //:completion before the server ever answers `initialize'.  Cold, that
+  ;; blows well past eglot's 30s default and eglot SIGKILLs the process.
+  (eglot-connect-timeout 300)
   :hook
   (eglot-managed-mode . (lambda ()
                           (eglot-inlay-hints-mode -1)
@@ -17,6 +22,10 @@
   (zig-ts-mode . my/maybe-eglot)
   (bazel-mode . my/maybe-eglot)
   :config
+  ;; Homebrew's clangd: Xcode's comes first on PATH and is older.
+  (add-to-list 'eglot-server-programs
+               '((c-mode c-ts-mode c++-mode c++-ts-mode)
+                 . ("/opt/homebrew/opt/llvm/bin/clangd")))
   (add-to-list 'eglot-server-programs '(python-base-mode . ("ruff" "server")))
   (add-to-list 'eglot-server-programs
                `(zig-ts-mode . ,(lambda (&optional _interactive _project)
@@ -29,16 +38,35 @@
   (add-to-list 'eglot-server-programs '(bazel-mode . ("bazel-lsp")))
   (add-to-list 'eglot-server-programs '(v-mode . ("vls"))))
 
+;;; C/C++
+
+;; Tree-sitter modes, so the eglot hooks above fire.
+(dolist (remap '((c-mode . c-ts-mode)
+                 (c++-mode . c++-ts-mode)
+                 (c-or-c++-mode . c-or-c++-ts-mode)))
+  (add-to-list 'major-mode-remap-alist remap))
+
+(defvar my/bazel-compdb-commands (make-hash-table :test 'equal)
+  "Last `bazel-compdb' command run in each project root.")
+
+(defun my/bazel-compdb (&optional prompt)
+  "Regenerate compile_commands.json for clangd in the current Bazel project.
+Runs ~/.local/bin/bazel-compdb from the project root, asking for the
+command the first time in each project or with prefix argument PROMPT.
+clangd picks up the new database by itself."
+  (interactive "P")
+  (let* ((default-directory (project-root (project-current t)))
+         (last (gethash default-directory my/bazel-compdb-commands))
+         (command (if (or prompt (not last))
+                      (read-shell-command "Run: " (or last "bazel-compdb --build //..."))
+                    last)))
+    (puthash default-directory command my/bazel-compdb-commands)
+    (ghostel-compile command)))
+
 ;;; Python
 
-(use-package apheleia
-  :config
-  (apheleia-global-mode 1)
-  (setf (alist-get 'python-mode apheleia-mode-alist) '(ruff-isort ruff))
-  (setf (alist-get 'python-ts-mode apheleia-mode-alist) '(ruff-isort ruff)))
-
-(use-package flymake-ruff
-  :hook (python-mode . flymake-ruff-load))
+;; (use-package flymake-ruff
+;;   :hook (python-mode . flymake-ruff-load))
 
 ;;; Zig
 
@@ -69,7 +97,14 @@
 
 ;;; Cuda
 
-(use-package cuda-mode)
+;; (use-package cuda-mode)
+
+;;; Metal
+
+;; Its own mode so the c++-mode -> c++-ts-mode remap skips it: clangd
+;; can't parse Metal.
+(define-derived-mode metal-mode c++-mode "Metal")
+(add-to-list 'auto-mode-alist '("\\.metal\\'" . metal-mode))
 
 ;;; Compilation
 

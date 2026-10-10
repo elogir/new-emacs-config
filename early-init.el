@@ -18,37 +18,39 @@
    (lambda ()
      (setq gc-cons-threshold (* 100 1024 1024)
            gc-cons-percentage 0.1)
-     (when (boundp 'after-focus-change-function)
-       (add-function :after after-focus-change-function
-                     #'my/gc-after-focus-change)))))
+     (add-function :after after-focus-change-function
+                   #'my/gc-after-focus-change))))
 
 (add-hook 'after-init-hook #'my/restore-gc-defaults)
 
 ;;; Native compilation
 
-(setq native-comp-async-report-warnings-errors nil)
+(setq native-comp-async-report-warnings-errors 'silent)
 
-;;; Frame & UI
+;;; Frame & UI — set before the first frame exists to avoid a resize flash
 
 (push '(menu-bar-lines . 0) default-frame-alist)
 (push '(tool-bar-lines . 0) default-frame-alist)
 (push '(vertical-scroll-bars) default-frame-alist)
+(setq menu-bar-mode nil
+      tool-bar-mode nil
+      scroll-bar-mode nil)
 
 (setq frame-inhibit-implied-resize t
+      inhibit-x-resources t
       server-client-instructions nil
       ring-bell-function #'ignore
       inhibit-startup-screen t)
 
-(set-face-font 'default "Adwaita Mono-10")
-
-(let* ((gcc "/opt/homebrew/opt/gcc/lib/gcc/current")
-       (target (car (file-expand-wildcards (concat gcc "/gcc/*/*")))))
-  (setenv "LIBRARY_PATH"
-          (string-join (delq nil (list gcc target
-                                       "/opt/homebrew/opt/libgccjit/lib/gcc/current"))
-                       ":")))
-
-;; Skip applying X session resources (we manage faces ourselves).
-(advice-add #'x-apply-session-resources :override #'ignore)
+;; Linux ships the font as "Adwaita Mono"; the Mac only has the Nerd Font
+;; build.  :family (unlike :font) falls back quietly when nothing matches.
+(setq face-font-family-alternatives
+      (cons '("Adwaita Mono" "AdwaitaMono Nerd Font Mono")
+            face-font-family-alternatives))
+(internal-set-alternative-font-family-alist face-font-family-alternatives)
+(set-face-attribute 'default nil
+                    :family "Adwaita Mono"
+                    ;; macOS points render smaller than Linux ones.
+                    :height (if (eq system-type 'darwin) 120 100))
 
 ;;; early-init.el ends here

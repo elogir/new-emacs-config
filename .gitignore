@@ -1,13 +1,12 @@
-eln-cache
-elpaca
-emojis
-persp-confs
-projects
-recentf
-tramp
-transient
-tree-sitter
-undo-fu-session
-eshell/history
-auto-save-list
-/.agent-shell/
+# Track only the configuration; everything else here is runtime state
+# (elpa/, eln-cache/, history, places, recentf, custom.el, ...).
+/*
+!/.gitignore
+!/early-init.el
+!/init.el
+!/lisp/
+!/site-lisp/
+!/snippets/
+!/eshell/
+/eshell/*
+!/eshell/alias

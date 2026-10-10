@@ -1,4 +1,4 @@
-;;; code-review.el --- Simple code review session notes -*- lexical-binding: t; -*-
+;;; review-notes.el --- Simple code review session notes -*- lexical-binding: t; -*-
 
 ;; Author: Raphael
 ;; Version: 0.1.0
@@ -53,7 +53,6 @@
                      (replace-regexp-in-string "-\\(ts-\\)?mode$" ""
 					       (symbol-name major-mode))))
          (comment (read-string "Note: ")))
-    (message "DEBUG: major-mode=%s mode-name=%s" major-mode mode-name)
     (unless my/review-file
       (call-interactively #'my/review-start))
     (with-current-buffer (find-file-noselect my/review-file)
@@ -73,5 +72,5 @@
         (setq my/review-file nil))
     (message "No active review session.")))
 
-(provide 'code-review)
-;;; code-review.el ends here
+(provide 'review-notes)
+;;; review-notes.el ends here

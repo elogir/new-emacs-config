@@ -82,7 +82,24 @@ remote gets its own `*ghostel@METHOD:HOST*' slot.  ARG follows
   ;; terminals detect the login shell themselves via `getent passwd'.
   (setq ghostel-shell (or (executable-find "fish") ghostel-shell))
   (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer))
-  (add-to-list 'ghostel-eval-cmds '("open-local" my/ghostel-open-local)))
+  (add-to-list 'ghostel-eval-cmds '("open-local" my/ghostel-open-local))
+  ;; The shells' `e' and `d' send absolute paths ($PWD); resolve them on
+  ;; the host the terminal is on rather than on this machine.
+  (setf (alist-get "find-file" ghostel-eval-cmds nil nil #'equal) '(my/ghostel-find-file)
+        (alist-get "dired" ghostel-eval-cmds nil nil #'equal) '(my/ghostel-dired)))
+
+;;; Opening terminal files in Emacs
+
+;; `ghostel_cmd find-file' / `dired' (the shells' `e' and `d') land here.
+
+(defun my/ghostel-find-file (&rest files)
+  "Visit FILES, each resolved with `my/ghostel--anchor-file'."
+  (dolist (file files)
+    (find-file (my/ghostel--anchor-file file))))
+
+(defun my/ghostel-dired (dir)
+  "Open DIR in dired, resolved with `my/ghostel--anchor-file'."
+  (dired (my/ghostel--anchor-file dir)))
 
 ;;; Opening terminal files on this machine
 
@@ -192,31 +209,107 @@ opened when the copy is done; local files open immediately."
   :vc (:url "https://github.com/stevemolitor/monet" :rev :newest)
   :demand t)
 
-(use-package claude-code
-  ;; To try a local checkout: replace :vc with
-  ;;   :ensure nil :load-path "~/Documents/claude-code.el"
-  :vc (:url "https://github.com/elogir/claude-code.el.git" :rev :newest)
-  :after monet
-  :preface
-  (defun my/claude-display-right (buffer)
-    "Display Claude BUFFER in a regular window on the right."
-    (display-buffer buffer '((display-buffer-in-direction)
-                             (direction . right)
-                             (window-width . 90))))
+;; (use-package claude-code
+;;   ;; To try a local checkout: replace :vc with
+;;   ;;   :ensure nil :load-path "~/Documents/claude-code.el"
+;;   :vc (:url "https://github.com/elogir/claude-code.el.git" :rev :newest)
+;;   :after monet
+;;   :preface
+;;   (defun my/claude-display-right (buffer)
+;;     "Display Claude BUFFER in a regular window on the right."
+;;     (display-buffer buffer '((display-buffer-in-direction)
+;;                              (direction . right)
+;;                              (window-width . 90))))
+;;   :custom
+;;   (claude-code-display-buffer-on-send nil)
+;;   (claude-code-terminal-backend 'ghostel)
+;;   (claude-code-term-name "xterm-ghostty")
+;;   (claude-code-display-window-fn #'my/claude-display-right)
+;;   (claude-code-voice-auto-send 'delay)
+;;   :bind-keymap ("C-M-c" . claude-code-command-map)
+;;   :bind (("M-z" . claude-code-send-command)
+;;          ("<f12>" . claude-code-voice-hold))
+;;   :config
+;;   (add-hook 'claude-code-process-environment-functions
+;;             #'monet-start-server-function)
+;;   (monet-mode 1)
+;;   (claude-code-mode 1))
+
+;;; agent-shell — ACP agents in a native Emacs buffer (no terminal)
+;; Quiet startup: no banner, no capability/model/command listings, and
+;; no routine agent log lines.  Failures and real notices still show.
+(defvar my/agent-shell-hidden-startup-sections
+  '("starting" "agent_capabilities" "auth_status_update"
+    "available_commands_update" "available_config_options"
+    "available_models" "available_modes"
+    "set-model" "set-session-mode" "set-config-options")
+  "Startup section ids that agent-shell should not print.")
+
+(defun my/agent-shell--hide-startup-sections (orig &rest args)
+  "Call ORIG with ARGS unless it prints a hidden startup section."
+  (unless (member (plist-get args :block-id)
+                  my/agent-shell-hidden-startup-sections)
+    (apply orig args)))
+
+(defun my/agent-shell-quiet-notices (notice)
+  "Drop routine session-creation log lines from agent NOTICE."
+  (let ((text (alist-get :text notice)))
+    (unless (or (string-prefix-p "[session/" text)
+                (string-prefix-p "Unexpected case: {\"type\":\"system\"" text))
+      text)))
+
+(use-package agent-shell
+  :vc (:url "https://github.com/xenodium/agent-shell" :rev "main")
+  :defer t
+  :hook (agent-shell-mode . my/disable-line-numbers)
   :custom
-  (claude-code-display-buffer-on-send nil)
-  (claude-code-terminal-backend 'ghostel)
-  (claude-code-term-name "xterm-ghostty")
-  (claude-code-display-window-fn #'my/claude-display-right)
-  (claude-code-voice-auto-send 'delay)
-  :bind-keymap ("C-M-c" . claude-code-command-map)
-  :bind (("M-z" . claude-code-send-command)
-         ("<f12>" . claude-code-voice-hold))
+  (agent-shell-preferred-agent-config 'claude-code)
+  (agent-shell-show-welcome-message nil)
+  (agent-shell-header-style 'text)
+  (agent-shell-notice-filter-function #'my/agent-shell-quiet-notices)
   :config
-  (add-hook 'claude-code-process-environment-functions
-            #'monet-start-server-function)
-  (monet-mode 1)
-  (claude-code-mode 1))
+  (advice-add 'agent-shell--update-bootstrapping-fragment :around
+              #'my/agent-shell--hide-startup-sections))
+
+;; M-z: ask the agent about the selection (or current file) from the minibuffer.
+;; C-u M-z: add the selection (or current file) to the shell's prompt,
+;; no minibuffer, no focus change.
+(defun my/agent-shell--region-or-file-context (shell-buffer)
+  "Return the region as agent context, else a mention of the visited file.
+Return nil when there is neither."
+  (let ((agent-cwd (with-current-buffer shell-buffer (agent-shell-cwd))))
+    (cond
+     ((use-region-p)
+      (agent-shell--get-region-context :deactivate t :agent-cwd agent-cwd))
+     ((buffer-file-name)
+      (agent-shell--get-files-context :files (list (buffer-file-name))
+                                      :agent-cwd agent-cwd)))))
+
+(defun my/agent-shell-ask-about-region (&optional add-only)
+  "Send the region (or current file) plus a minibuffer question to the agent.
+Queues if the agent is busy.
+
+With prefix ADD-ONLY, insert the region (or current file) into the
+shell's prompt without asking for a question, submitting, or focusing
+the shell."
+  (interactive "P")
+  (require 'agent-shell)
+  (let* ((shell-buffer (agent-shell--shell-buffer :no-create t))
+         (context (my/agent-shell--region-or-file-context shell-buffer)))
+    (if add-only
+        (progn
+          (unless context (user-error "No region or file to add"))
+          (agent-shell-insert :text context :shell-buffer shell-buffer
+                              :no-focus t)
+          (message "Added context to %s" (buffer-name shell-buffer)))
+      (let ((question (with-current-buffer shell-buffer
+                        (agent-shell--prompt-queue-read))))
+        (when (string-empty-p (string-trim question))
+          (user-error "No prompt given"))
+        (agent-shell-prompt-queue
+         (if context (concat context "\n\n" question) question))))))
+
+(keymap-global-set "M-z" #'my/agent-shell-ask-about-region)
 
 (provide 'init-terminal)
 ;;; init-terminal.el ends here

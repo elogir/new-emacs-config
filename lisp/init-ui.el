@@ -87,6 +87,40 @@ Takes whatever colour the current theme set and darkens it by
 (defun my/window-shorter () "Shrink the window by 5 lines." (interactive) (shrink-window 5))
 (defun my/window-taller () "Grow the window by 5 lines." (interactive) (enlarge-window 5))
 
+(defun my/toggle-side-window (&optional side)
+  "Toggle the selected window between a side window and a regular one.
+In a regular window, move its buffer into a side window on SIDE.
+In a side window, move its buffer back into the main area."
+  (interactive
+   (list (unless (window-parameter nil 'window-side)
+           (intern (completing-read "Side: " '("left" "right" "top" "bottom") nil t)))))
+  (let* ((win (selected-window))
+         (buf (window-buffer win))
+         (cur-side (window-parameter win 'window-side)))
+    (if cur-side
+        ;; Side window -> regular window in the main area.
+        (progn
+          (delete-window win)
+          (let ((new (split-window (window-main-window) nil
+                                   (pcase cur-side
+                                     ('top 'above)
+                                     ('bottom 'below)
+                                     (s s)))))
+            (set-window-buffer new buf)
+            (select-window new)))
+      ;; Regular window -> side window.
+      (let* ((size (if (memq side '(left right))
+                       '(window-width . 0.3)
+                     '(window-height . 0.3)))
+             (new (display-buffer-in-side-window
+                   buf `((side . ,side) (slot . 0) ,size
+                         (window-parameters . ((no-delete-other-windows . t)))))))
+        (if (eq win (window-main-window))
+            ;; Only regular window left: show something else in it.
+            (switch-to-prev-buffer win)
+          (delete-window win))
+        (select-window new)))))
+
 (use-package winner
   :ensure nil
   ;; Must record from startup, not from the first undo.

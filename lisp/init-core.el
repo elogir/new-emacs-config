@@ -90,6 +90,13 @@
   (save-place-mode 1)
   (advice-add 'save-place-find-file-hook :after #'my/recenter-after-save-place))
 
+;;; Credentials
+
+(use-package auth-source
+  :ensure nil
+  :custom
+  (auth-sources '("~/.authinfo")))
+
 ;;; Remote files
 
 (use-package tramp

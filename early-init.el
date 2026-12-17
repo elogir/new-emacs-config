@@ -42,14 +42,15 @@
       ring-bell-function #'ignore
       inhibit-startup-screen t)
 
-;; Linux ships the font as "Adwaita Mono"; the Mac only has the Nerd Font
-;; build.  :family (unlike :font) falls back quietly when nothing matches.
+;; Nordwand Mono is the default.  Where it isn't installed, fall back to
+;; Adwaita Mono (Linux) or its Nerd Font build (Mac).  :family (unlike
+;; :font) falls back quietly when nothing matches.
 (setq face-font-family-alternatives
-      (cons '("Adwaita Mono" "AdwaitaMono Nerd Font Mono")
+      (cons '("Nordwand Mono" "Adwaita Mono" "AdwaitaMono Nerd Font Mono")
             face-font-family-alternatives))
 (internal-set-alternative-font-family-alist face-font-family-alternatives)
 (set-face-attribute 'default nil
-                    :family "Adwaita Mono"
+                    :family "Nordwand Mono"
                     ;; macOS points render smaller than Linux ones.
                     :height (if (eq system-type 'darwin) 120 100))
 

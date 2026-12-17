@@ -67,5 +67,9 @@
   (setf (alist-get 'python-mode apheleia-mode-alist) '(ruff-isort ruff))
   (setf (alist-get 'python-ts-mode apheleia-mode-alist) '(ruff-isort ruff)))
 
+;; M-q fills; pressing it again unfills.
+(use-package unfill
+  :bind ([remap fill-paragraph] . unfill-toggle))
+
 (provide 'init-editing)
 ;;; init-editing.el ends here
